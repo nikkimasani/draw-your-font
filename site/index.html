@@ -232,6 +232,41 @@
   footer nav { display: flex; gap: 22px; }
   footer a { color: var(--ink); text-decoration: none; }
   footer a:hover { color: var(--accent); }
+
+  /* ---- photo first ---- */
+  .hero { padding: 40px 0 28px; }
+  header { align-items: center; }
+  header a, footer a { min-height: 44px; display: inline-flex; align-items: center; }
+  footer span a { display: inline; }
+  #demo-drop { all: unset; box-sizing: border-box; display: block; width: 100%; background: var(--ink); color: #cfcac0; border-radius: 12px; padding: 30px 22px; text-align: center; cursor: pointer; line-height: 1.5; }
+  #demo-drop .hand { font-size: 1.9rem; line-height: 1.2; margin-bottom: 8px; color: var(--paper); display: block; }
+  #demo-drop.over, #demo-drop:hover { background: #34312c; }
+  #demo-drop:focus-visible, .btn:focus-visible, .lt:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  #demo-drop.done { background: none; border: 1px solid var(--line); padding: 14px 18px; color: var(--muted); }
+  #demo-drop.done .hand { font-size: 1.2rem; margin: 0; color: var(--ink); }
+  #demo-drop.done #demo-hint { display: none; }
+  .field { display: block; font-size: .95rem; color: var(--muted); margin: 18px 0 6px; }
+  .demo-card input[type="text"] { width: 100%; min-height: 46px; font: 16px ui-monospace, "SF Mono", Menlo, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--paper); color: var(--ink); }
+  .demo-controls { grid-template-columns: 1fr 1fr; font-size: .95rem; margin: 22px 0; }
+  .demo-controls input[type="range"] { min-height: 44px; }
+  .fixh { font-size: 1.15rem; font-weight: 650; text-align: left; margin: 18px 0 0; }
+  .fixh + .field { margin-top: 0; }
+  #demo-letters { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; }
+  .lt { all: unset; box-sizing: border-box; min-height: 64px; border: 1px solid var(--line); border-radius: 8px; display: grid; justify-items: center; align-content: center; cursor: pointer; font-size: 1.8rem; line-height: 1.1; overflow: hidden; }
+  .lt small { font: .8rem/1.2 system-ui, sans-serif; color: var(--muted); }
+  .lt.none { border-style: dashed; color: var(--muted); }
+  .lt[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  #redo { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px 16px; margin-top: 14px; background: var(--paper); }
+  #redo-pad { display: block; width: min(340px, 100%); aspect-ratio: 1; background: #fff; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; touch-action: none; cursor: crosshair; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { font: 600 1rem system-ui, sans-serif; min-height: 44px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  .btn.plain { background: none; color: var(--ink); border-color: var(--line); }
+  #demo-download { font-size: 1.2rem; min-height: 52px; display: flex; align-items: center; justify-content: center; background: #0062d1; }
+  .demo-note, .caption { font-size: .92rem; }
+  #demo-status { font-size: 1rem; }
+  .cli .install { display: flex; justify-content: space-between; margin: 0 0 22px; box-shadow: none; }
+  .copy { min-height: 28px; }
+  @media (max-width: 640px) { .wrap { padding: 0 18px; } .demo-card, .cli { padding: 18px; } .demo-controls { grid-template-columns: 1fr; } section { padding-top: 64px; } }
 </style>
 </head>
 <body>
@@ -240,61 +275,56 @@
   <header class="reveal d1">
     <span class="hand">Draw Your Font</span>
     <div class="links">
-      <a href="https://github.com/nikkimasani/draw-your-font" aria-label="Star on GitHub">
-        <img src="https://img.shields.io/github/stars/danilo-znamerovszkij/draw-your-font?style=social" alt="GitHub stars" height="20">
-      </a>
-      <a href="https://github.com/nikkimasani/draw-your-font">GitHub &nearr;</a>
+      <a href="https://github.com/nikkimasani/draw-your-font">GitHub</a>
     </div>
   </header>
 
   <main>
     <div class="hero">
       <h1 class="hand reveal d1">Your handwriting is a font now</h1>
-      <p class="sub reveal d2">Draw your alphabet on paper. Take a photo. Get a real
-        <strong>TTF / WOFF2</strong> font. Free, open source, runs on your machine.
-        Nothing is uploaded, no credits, and the font is 100% yours.</p>
-      <div class="install reveal d3">
-        <code id="cmd">npx skills add nikkimasani/draw-your-font</code>
-        <button class="copy" id="copyBtn" type="button" aria-label="Copy install command">Copy</button>
+      <p class="sub reveal d2">Take a photo of your alphabet and get a real font you can type with. It’s free, and the font is yours.</p>
+    </div>
+
+    <div id="demo" class="reveal d3">
+      <div class="demo-card">
+        <button type="button" id="demo-drop">
+          <span class="hand">Add your photo</span>
+          <span id="demo-hint">Write your letters with a dark pen on plain paper, not touching, then take one photo from above.</span>
+        </button>
+        <input type="file" id="demo-file" accept="image/*" hidden>
+        <label class="field" for="demo-chars">Letters in your photo, in the order you wrote them</label>
+        <input type="text" id="demo-chars" value="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off">
+        <p id="demo-status" role="status"></p>
+        <div id="demo-result" hidden>
+          <div id="demo-preview" contenteditable="true" spellcheck="false" role="textbox" aria-label="Type to try your font">The quick brown fox jumps over the lazy dog</div>
+          <h2 class="fixh">Fix a letter</h2>
+          <p class="field">Tap any letter to draw it again.</p>
+          <div id="demo-letters"></div>
+          <div id="redo" hidden>
+            <p id="redo-title" class="fixh"></p>
+            <canvas id="redo-pad" width="720" height="720" aria-label="Drawing pad"></canvas>
+            <div class="row"><button type="button" class="btn" id="redo-use">Use this letter</button><button type="button" class="btn plain" id="redo-clear">Clear</button><button type="button" class="btn plain" id="redo-photo">Use a photo</button><button type="button" class="btn plain" id="redo-back">Go back to the original</button><button type="button" class="btn plain" id="redo-close">Close</button></div>
+            <input type="file" id="redo-file" accept="image/*" hidden>
+          </div>
+          <div class="demo-controls">
+            <label>Font name
+              <input type="text" id="demo-name" value="My Hand" maxlength="40">
+            </label>
+            <label>Ink to keep: less picks up faint pen, more ignores shadows
+              <input type="range" id="demo-delta" min="20" max="80" value="40">
+            </label>
+          </div>
+          <a id="demo-download" href="#">Download your font</a>
+        </div>
+        <p class="demo-note">Your photo never leaves your phone or computer. The font file (TTF) installs on Windows, Mac, iPhone and Android.</p>
       </div>
-      <p class="caption reveal d3">This headline is set in a font made by this tool, from the photo below.</p>
     </div>
 
     <div class="hero-img reveal d4">
       <img src="hero.png" width="1200" height="675"
            alt="A handwritten alphabet in a spiral notebook next to the resulting font installing in Font Book">
-      <p class="caption">A real one-shot result: dim light, spiral binding, page shadow. One photo in, installable font out.</p>
+      <p class="caption">A real result from one photo, with dim light, a spiral binding and a page shadow. The headline on this page uses that font.</p>
     </div>
-
-    <section id="demo">
-      <h2 class="hand">Try it right here</h2>
-      <div class="demo-card">
-        <div id="demo-drop" role="button" tabindex="0" aria-label="Choose a photo of your handwriting">
-          <span class="hand">Drop a photo of your handwriting</span>
-          or tap to choose one. Write your letters with a dark pen, not touching.
-          <input type="file" id="demo-file" accept="image/*" hidden>
-        </div>
-        <div class="demo-controls">
-          <label>what you wrote, in reading order
-            <input type="text" id="demo-chars" value="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" spellcheck="false">
-          </label>
-          <label>font name
-            <input type="text" id="demo-name" value="My Hand" maxlength="40">
-          </label>
-          <label>ink sensitivity
-            <input type="range" id="demo-delta" min="20" max="80" value="40">
-          </label>
-        </div>
-        <p id="demo-status"></p>
-        <div id="demo-result" hidden>
-          <div id="demo-preview" contenteditable="true" spellcheck="false">The quick brown fox jumps over the lazy dog</div>
-          <a id="demo-download" href="#">Download TTF</a>
-        </div>
-        <p class="demo-note">Runs entirely in this tab: your photo never leaves your device.
-        The full tool adds Claude's eyes (no need to type what you wrote), a print
-        template, WOFF2 and refinement.</p>
-      </div>
-    </section>
 
     <section>
       <h2 class="hand">How it works</h2>
@@ -310,30 +340,34 @@
              notebook spirals. <b>No scanner, no exact template.</b></p>
         </div>
         <div class="step">
-          <span class="hand">Run /draw-your-font</span>
-          <p>Drag the photo into <b>Claude Code</b> and invoke the skill. Claude finds
-             and labels the letters, builds the font, and checks the result for you.</p>
+          <span class="hand">Check and download</span>
+          <p>Try typing with it. If a letter looks wrong, <b>tap it and draw it again</b>.
+             Then download the font and install it.</p>
         </div>
-      </div>
-      <div class="how-video">
-        <video data-src="draw_your_font.mp4" width="1080" height="1440"
-               muted loop playsinline preload="none"
-               aria-label="Screen recording: a handwriting photo becoming an installed font"></video>
-        <p class="caption">The whole flow, real time: photo in, installed font out.</p>
       </div>
     </section>
 
     <section>
-      <h2 class="hand">No AI needed either</h2>
+      <h2 class="hand">On a computer</h2>
       <div class="cli">
-        <p>The skill sits on a plain npm CLI with zero system dependencies.
-           If you can tell it what you wrote, it does the whole job by itself:</p>
+        <p>With Claude Code, add the skill and hand it your photo. Claude finds and labels the letters for you, and can also make a printable sheet and web font files.</p>
+      <div class="install ">
+        <code id="cmd">npx skills add nikkimasani/draw-your-font</code>
+        <button class="copy" id="copyBtn" type="button" aria-label="Copy install command">Copy</button>
+      </div>
+        <p class="gap">Or use it from the command line, with no AI:</p>
         <pre><span class="c"># freeform photo, in the order you wrote:</span>
 npx draw-your-font make photo.jpg --chars "ABCabc" --name "My Hand"
 
 <span class="c"># or print a guided template first:</span>
 npx draw-your-font template -o template.pdf
 npx draw-your-font make page1.jpg page2.jpg --charset minimal</pre>
+      </div>
+      <div class="how-video">
+        <video data-src="draw_your_font.mp4" width="1080" height="1440"
+               muted loop playsinline preload="none"
+               aria-label="Screen recording: a handwriting photo becoming an installed font"></video>
+        <p class="caption">The whole flow, real time: photo in, installed font out.</p>
       </div>
     </section>
 
@@ -346,11 +380,11 @@ npx draw-your-font make page1.jpg page2.jpg --charset minimal</pre>
         </div>
         <div class="fact">
           <span class="hand">Free</span>
-          <p>The usual tool for this costs $8/month. Your terminal does it for free.</p>
+          <p>The usual tool for this costs $8/month. This does it for free.</p>
         </div>
         <div class="fact">
           <span class="hand">Local</span>
-          <p>Everything runs on your machine. Your handwriting never leaves it. MIT licensed.</p>
+          <p>Everything runs on your own device. Your handwriting never leaves it.</p>
         </div>
       </div>
     </section>
@@ -358,6 +392,7 @@ npx draw-your-font make page1.jpg page2.jpg --charset minimal</pre>
 
   <footer>
     <span>Created by Nikki · MIT. Draw something.</span>
+    <span>Built on <a href="https://github.com/danilo-znamerovszkij/draw-your-font"><u>draw-your-font</u></a> by Danilo Znamerovszkij</span>
     <nav>
       <a href="https://github.com/nikkimasani/draw-your-font">GitHub</a>
       <a href="https://www.npmjs.com/package/draw-your-font">npm</a>

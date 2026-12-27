@@ -5,7 +5,7 @@
 import { potrace, init as initPotrace } from 'esm-potrace-wasm';
 import svgpathLib from 'svgpath';
 const { connectedComponents, mergeParts, orderBlobs } = require('../src/blob-core');
-const { placeGlyph } = require('../src/metrics');
+const { placeGlyph, band } = require('../src/metrics');
 const { buildTTF } = require('../src/assemble');
 
 // assemble.js wraps its result in Buffer.from(); give the browser a minimal stand-in
@@ -145,11 +145,26 @@ async function traceCrop(img) {
   return svgpathLib(m[1]).scale(0.1, -0.1).translate(0, img.height).round(1).toString();
 }
 
+// how thick the pen was, in font units: ink area over half its outline
+function penUnits(img, char) {
+  const { width: w, height: h, data } = img;
+  const on = (x, y) => data[(y * w + x) * 4] === 0;
+  let area = 0, edge = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    if (!on(x, y)) continue;
+    area++;
+    edge += !on(x - 1, y) + !on(x + 1, y) + !on(x, y - 1) + !on(x, y + 1);
+  }
+  const [bot, top] = band(char);
+  return edge ? ((2.4 * area) / edge) * ((top - bot) / (h - 2 * PAD)) : 40;
+}
+
 async function buildFont(imgData, chars, name, delta, onProgress) {
   const { ink, blobs, width } = segmentImage(imgData, delta);
   const wanted = [...chars.normalize('NFC').replace(/\s+/g, '')].filter((c) => [...c].length === 1);
   const n = Math.min(blobs.length, wanted.length);
   const glyphs = [];
+  const pens = [];
   const seen = new Set();
   for (let i = 0; i < n; i++) {
     const char = wanted[i];
@@ -159,10 +174,11 @@ async function buildFont(imgData, chars, name, delta, onProgress) {
     const d = await traceCrop(crop);
     if (!d) continue;
     seen.add(char);
+    pens.push(penUnits(crop, char));
     glyphs.push({ char, ...placeGlyph(d, { width: crop.width, height: crop.height }, PAD, char) });
   }
   if (!glyphs.length) throw new Error('no glyphs traced');
-  return { ttf: buildTTF(name, glyphs), glyphCount: glyphs.length, blobCount: blobs.length, wantedCount: wanted.length };
+  return { glyphs, wanted: [...new Set(wanted)], pen: pens.sort((a, b) => a - b)[pens.length >> 1], ttf: buildTTF(name, glyphs), glyphCount: glyphs.length, blobCount: blobs.length, wantedCount: wanted.length };
 }
 
 // ---------- UI ----------
@@ -182,43 +198,188 @@ async function fileToImageData(file) {
   return ctx.getImageData(0, 0, w, h);
 }
 
+// The font being worked on: letters from the photo, and any drawn again by hand.
+let made = null;
+const redone = new Map();
+
+async function showFont() {
+  const name = ($('demo-name').value.trim() || 'My Hand').slice(0, 40);
+  const glyphs = made.glyphs.filter((g) => !redone.has(g.char)).concat([...redone.values()]);
+  const ttf = buildTTF(name, glyphs);
+  const family = `demo-font-${++fontSeq}`;
+  const face = new FontFace(family, ttf.buffer ? ttf.buffer : ttf);
+  await face.load();
+  document.fonts.add(face);
+  $('demo-preview').style.fontFamily = `'${family}', cursive`;
+  const link = $('demo-download');
+  if (link.href.startsWith('blob:')) URL.revokeObjectURL(link.href);
+  link.href = URL.createObjectURL(new Blob([ttf], { type: 'font/ttf' }));
+  link.download = `${name.replace(/[^\p{L}\p{N}_-]+/gu, '') || 'MyHand'}.ttf`;
+
+  const have = new Set(glyphs.map((g) => g.char));
+  const box = $('demo-letters');
+  box.textContent = '';
+  for (const char of made.wanted) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lt' + (have.has(char) ? '' : ' none');
+    b.setAttribute('aria-pressed', String(char === redoChar));
+    b.setAttribute('aria-label', have.has(char) ? `Redo ${char}` : `Draw the missing ${char}`);
+    const big = document.createElement('span');
+    big.style.fontFamily = `'${family}'`;
+    big.textContent = have.has(char) ? char : '+';
+    if (!have.has(char)) big.style.fontFamily = 'inherit';
+    const small = document.createElement('small');
+    small.textContent = char;
+    b.append(big, small);
+    b.addEventListener('click', () => openRedo(char));
+    box.append(b);
+  }
+}
+
 async function run() {
   if (!lastImage || busy) return;
   busy = true;
   const status = $('demo-status');
   const result = $('demo-result');
   try {
-    status.textContent = 'reading the page…';
+    status.textContent = 'Reading the page…';
     await initPotrace();
-    const name = ($('demo-name').value.trim() || 'My Hand').slice(0, 40);
-    const delta = Number($('demo-delta').value);
-    const { ttf, glyphCount, blobCount, wantedCount } = await buildFont(
-      lastImage, $('demo-chars').value, name, delta, (t) => { status.textContent = t; }
-    );
-
-    const face = new FontFace(`demo-font-${++fontSeq}`, ttf.buffer ? ttf.buffer : ttf);
-    await face.load();
-    document.fonts.add(face);
-    $('demo-preview').style.fontFamily = `'demo-font-${fontSeq}', cursive`;
-
-    const blob = new Blob([ttf], { type: 'font/ttf' });
-    const link = $('demo-download');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${name.replace(/\s+/g, '')}.ttf`;
-
+    made = await buildFont(lastImage, $('demo-chars').value, 'My Hand', Number($('demo-delta').value),
+      (t) => { status.textContent = t[0].toUpperCase() + t.slice(1); });
+    await showFont();
     result.hidden = false;
-    let note = `${glyphCount} letters traced from ${blobCount} marks.`;
-    if (blobCount !== wantedCount) {
-      note += ` You listed ${wantedCount} characters - if the mapping looks off, adjust ink sensitivity or edit the character list to match what is on the paper, in reading order.`;
-    }
-    status.textContent = note;
+    $('demo-drop').classList.add('done');
+    $('demo-drop').querySelector('.hand').textContent = 'Use a different photo';
+    const { glyphCount, blobCount, wantedCount } = made;
+    status.textContent = blobCount === wantedCount
+      ? `Your font is ready, with ${glyphCount} letters.`
+      : `Found ${blobCount} marks in the photo, but you listed ${wantedCount} letters. If the letters below look mixed up, change the list to match your page, or move the ink slider.`;
   } catch (e) {
     result.hidden = true;
-    status.textContent = 'Could not build a font from that photo: ' + e.message +
-      '. Try more light, a darker pen, or a tighter crop.';
+    status.textContent = 'That photo didn’t work. Try more light, a darker pen, or crop it to just the letters.';
+    console.error(e);
   } finally {
     busy = false;
   }
+}
+
+// ---------- redo one letter ----------
+
+let redoChar = '';
+let strokes = [];
+
+function drawPad() {
+  const c = $('redo-pad'), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  // writing lines: where this letter should sit
+  const [bot, top] = band(redoChar || 'A');
+  const y = (u) => 560 - u * 0.62;
+  ctx.strokeStyle = '#d9d2c5'; ctx.lineWidth = 3; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(40, y(0)); ctx.lineTo(680, y(0)); ctx.stroke();
+  ctx.setLineDash([10, 12]);
+  for (const u of new Set([top, bot].filter(Boolean))) { ctx.beginPath(); ctx.moveTo(40, y(u)); ctx.lineTo(680, y(u)); ctx.stroke(); }
+  ctx.setLineDash([]);
+  paint(ctx, penWidth());
+}
+
+function bounds() {
+  const pts = strokes.flat();
+  return { x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
+}
+
+// match the pen used in the photo once the drawing is scaled to size
+function penWidth() {
+  const [bot, top] = band(redoChar || 'A'), pen = Math.min((made && made.pen) || 40, (top - bot) * 0.7);
+  if (!strokes.length) return 20;
+  const b = bounds();
+  return Math.max(8, Math.min(60, (pen * (b.y1 - b.y0)) / (top - bot - pen)));
+}
+
+function paint(ctx, w) {
+  ctx.strokeStyle = ctx.fillStyle = '#000'; ctx.lineWidth = w; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    ctx.beginPath();
+    if (s.length === 1) { ctx.arc(s[0][0], s[0][1], w * 0.6, 0, 7); ctx.fill(); continue; }
+    ctx.moveTo(...s[0]);
+    for (let i = 1; i < s.length - 1; i++) ctx.quadraticCurveTo(s[i][0], s[i][1], (s[i][0] + s[i + 1][0]) / 2, (s[i][1] + s[i + 1][1]) / 2);
+    ctx.lineTo(...s[s.length - 1]);
+    ctx.stroke();
+  }
+}
+
+function openRedo(char) {
+  redoChar = char; strokes = [];
+  $('redo').hidden = false;
+  $('redo-title').textContent = `Draw your ${char}`;
+  $('redo-back').hidden = !redone.has(char);
+  for (const b of $('demo-letters').children) b.setAttribute('aria-pressed', String(b.lastChild.textContent === char));
+  drawPad();
+  $('redo').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function closeRedo() { redoChar = ''; $('redo').hidden = true; }
+
+async function placeInk(ink, width, box) {
+  const crop = cropToImageData(ink, width, box);
+  const d = await traceCrop(crop);
+  if (!d) throw new Error('nothing traced');
+  redone.set(redoChar, { char: redoChar, ...placeGlyph(d, { width: crop.width, height: crop.height }, PAD, redoChar) });
+  const done = redoChar;
+  closeRedo();
+  await showFont();
+  $('demo-status').textContent = `Your new ${done} is in the font.`;
+}
+
+async function useDrawing() {
+  if (!strokes.length) { $('redo-title').textContent = `Draw your ${redoChar} on the pad first`; return; }
+  const c = document.createElement('canvas');
+  c.width = c.height = 720;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 720, 720);
+  paint(ctx, penWidth());
+  const { data } = ctx.getImageData(0, 0, 720, 720);
+  const ink = new Uint8Array(720 * 720);
+  const box = { x0: 720, y0: 720, x1: 0, y1: 0 };
+  for (let i = 0; i < ink.length; i++) {
+    if (data[i * 4] > 128) continue;
+    ink[i] = 1;
+    const x = i % 720, y = (i / 720) | 0;
+    box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
+  }
+  await placeInk(ink, 720, box);
+}
+
+async function usePhoto(file) {
+  const { ink, blobs, width } = segmentImage(await fileToImageData(file), Number($('demo-delta').value));
+  const biggest = blobs.sort((a, b) => b.area - a.area)[0];
+  if (!biggest) { $('redo-title').textContent = 'No letter found in that photo. Try a closer one with more light.'; return; }
+  await placeInk(ink, width, biggest);
+}
+
+function wireRedo() {
+  const pad = $('redo-pad');
+  const at = (e) => { const r = pad.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 720, ((e.clientY - r.top) / r.height) * 720]; };
+  let on = false;
+  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); on = true; try { pad.setPointerCapture(e.pointerId); } catch {} strokes.push([at(e)]); drawPad(); });
+  pad.addEventListener('pointermove', (e) => {
+    if (!on) return;
+    const s = strokes[strokes.length - 1], p = at(e), q = s[s.length - 1];
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 5) { s.push(p); drawPad(); }
+  });
+  for (const ev of ['pointerup', 'pointercancel']) pad.addEventListener(ev, () => { on = false; });
+  $('redo-clear').addEventListener('click', () => { strokes = []; drawPad(); });
+  $('redo-close').addEventListener('click', closeRedo);
+  $('redo-use').addEventListener('click', () => useDrawing().catch(() => { $('redo-title').textContent = 'That one didn’t trace. Try drawing it a little bigger.'; }));
+  $('redo-back').addEventListener('click', () => { redone.delete(redoChar); closeRedo(); showFont(); });
+  $('redo-photo').addEventListener('click', () => $('redo-file').click());
+  $('redo-file').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f).catch(() => { $('redo-title').textContent = 'That photo didn’t work. Try a closer one with more light.'; }); });
+}
+
+async function newPhoto(file) {
+  try { lastImage = await fileToImageData(file); } catch { $('demo-status').textContent = 'That file isn’t a photo this browser can open. Try a JPG or PNG.'; return; }
+  redone.clear(); closeRedo();
+  run();
 }
 
 function wire() {
@@ -231,16 +392,19 @@ function wire() {
     e.preventDefault();
     zone.classList.remove('over');
     const f = e.dataTransfer.files[0];
-    if (f) { lastImage = await fileToImageData(f); run(); }
+    if (f) newPhoto(f);
   });
   input.addEventListener('change', async () => {
-    if (input.files[0]) { lastImage = await fileToImageData(input.files[0]); run(); }
+    const f = input.files[0]; input.value = '';
+    if (f) newPhoto(f);
   });
   let t = null;
   const rerun = () => { clearTimeout(t); t = setTimeout(run, 350); };
   $('demo-delta').addEventListener('input', rerun);
   $('demo-chars').addEventListener('input', rerun);
-  $('demo-name').addEventListener('input', rerun);
+  let n = null;
+  $('demo-name').addEventListener('input', () => { clearTimeout(n); n = setTimeout(() => { if (made) showFont(); }, 350); });
+  wireRedo();
 }
 
 // ---------- self-test (headless verification, #selftest) ----------
